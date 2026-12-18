@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>python_quest · 表达式</title>
+<link rel="icon" href="data:,">
+<!--
+  Pyodide 从哪加载。本地开发走 web/serve.py 提供的 /vendor/pyodide/；
+  发布到静态托管时改成 CDN 或同目录的 vendored 路径，只改这一行。
+-->
+<script>window.PQ_PYODIDE_URL = window.PQ_PYODIDE_URL || "https://cdn.jsdelivr.net/npm/pyodide@314.0.8/";</script>
+<style>
+  /* ===================================================================
+     字号：全站只有 --fs 一个源头，四挡 14 / 16 / 18 / 20px，默认 18px。
+     所有尺寸都用 calc(--fs * 系数) 推，顶栏 A- / A+ 改的就是这个变量。
+     =================================================================== */
+  :root {
+    --fs: 18px;
+
+    /* 背景：深底，这一套不动（用户明确要求深色背景不变） */
+    --bg: #05080f;        /* 页面底 */
+    --panel: #0c1220;     /* 卡片 / 面板 */
+    --panel-2: #111a2c;   /* 次级面板、按钮底 */
+    --code-bg: #080d18;   /* 代码块 */
+
+    /* 边框：全部 >= 3:1 对面板底 */
+    --line: #55719a;
+    --line-accent: #4d7f9c;
+    --line-btn: #5a8fae;
+    --line-ok: #3f8a63;
+    --line-bad: #a85c5c;
+
+    /* 文字：正文/代码 >= 7:1，其余 >= 4.5:1 */
+    --text: #e6eef8;      /* 正文、题目、代码 */
+    --text-2: #c3d2e4;    /* 讲解、台词等次级正文 */
+    --text-3: #9fb3c9;    /* 标签、小字 */
+    --accent: #7fe3ff;
+    --ok: #7df0b4;
+    --bad: #ff9d9d;
+    --warn: #ffd98a;
+    --gold: #ffd76a;
+
+    --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+    --sans: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font: calc(var(--fs)) / 1.75 var(--sans);
+  }
+  body {
+    display: flex; flex-direction: column;
+    /* 科幻外壳：极淡的网格 + 顶部一道青色辉光，纯装饰，不影响可读性 */
+    background-image:
+      linear-gradient(rgba(127, 227, 255, .045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(127, 227, 255, .045) 1px, transparent 1px),
+      radial-gradient(120% 60% at 50% 0%, rgba(127, 227, 255, .10), transparent 70%);
+    background-size: 44px 44px, 44px 44px, 100% 100%;
+  }
+
+  /* ---------- 顶栏：产品名 / 章节名 / 称号等级 / 本节星数 / 工具 ---------- */
+  #hud {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: calc(var(--fs) * .8);
+    padding: calc(var(--fs) * .6) calc(var(--fs) * 1.2);
+    background: rgba(12, 18, 32, .92);
+    border-bottom: 1px solid var(--line-accent);
+    box-shadow: 0 0 24px rgba(127, 227, 255, .12);
+    flex-wrap: wrap;
+  }
+  #hud .brand {
+    font-weight: 700; letter-spacing: .1em; color: var(--accent);
+    font-family: var(--mono);
+    font-size: calc(var(--fs) * 1.1);
+  }
+  #hud .lv {
+    font-family: var(--mono); color: var(--text-2);
+    font-size: calc(var(--fs) * .9); letter-spacing: .06em;
+  }
+  #hud .lv b { color: var(--text); font-weight: 600; }
+  #hud .title {
+    font-family: var(--mono); color: var(--text-2);
+    font-size: calc(var(--fs) * .9); letter-spacing: .06em;
+  }
+  #hud .spacer { flex: 1 1 auto; }
+  #hud .stars {
+    color: var(--gold); font-size: calc(var(--fs) * 1.05);
+    letter-spacing: .1em; font-variant-numeric: tabular-nums;
+  }
+  /* 存档状态：平时暗着（存档正常就别打扰），存不上时红字亮出来。
+     以前写失败是静默的，玩家只会以为「怎么刷新就从头了」。 */
+  #hud .save {
+    color: var(--text-3); font-family: var(--mono);
+    font-size: calc(var(--fs) * .78); letter-spacing: .05em;
+    display: flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  #hud .save.bad { color: var(--bad); font-weight: 600; }
+
+  /* 顶栏按钮：字号按钮 + 清空存档 */
+  #hud button {
+    background: var(--panel-2); color: var(--text); cursor: pointer;
+    border: 1px solid var(--line-btn); border-radius: 6px;
+    padding: calc(var(--fs) * .28) calc(var(--fs) * .7);
+    font: inherit; font-size: calc(var(--fs) * .85);
+    letter-spacing: .04em;
+  }
+  #hud button:hover { background: #16233c; border-color: var(--accent); color: var(--accent); }
+  #hud button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* 字号到头：灰字 + 灰边，不隐藏、不用透明度（界面规则 二） */
+  #hud button:disabled {
+    cursor: not-allowed; color: var(--text-3);
+    border-color: var(--line); background: var(--panel);
+  }
+  .fontctl { display: flex; align-items: center; gap: 4px; }
+  .fontctl .cur {
+    font-family: var(--mono); color: var(--text-2);
+    font-size: calc(var(--fs) * .85); min-width: 3.4em; text-align: center;
+  }
+  .fontctl button { min-width: 2.2em; font-weight: 700; }
+
+  /* ---------- 左栏：关卡目录 ----------
+     常驻列出「哪几节、每节几题、过没过」。点一道题 = 复习：
+     题面照看、代码照跑、对错照判，但进度、星数、解锁链一个字不动
+     （引擎那条通道是 runner.practice_challenge，不走 play_level）。
+     窄屏（< 1100px）收成抽屉，顶栏「目录」按钮开合。 */
+  #pq-main { flex: 1 1 auto; display: flex; min-height: 0; }
+
+  #pq-outline {
+    flex: 0 0 auto;
+    width: calc(var(--fs) * 16.5);
+    overflow-y: auto;
+    background: rgba(8, 13, 24, .72);
+    border-right: 1px solid var(--line);
+    padding: calc(var(--fs) * .8) calc(var(--fs) * .7) calc(var(--fs) * 1.8);
+    font-size: calc(var(--fs) * .82);
+    line-height: 1.55;
+  }
+  #pq-outline .ol-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    color: var(--text-3); font-family: var(--mono);
+    font-size: calc(var(--fs) * .72); letter-spacing: .14em;
+    padding: 0 calc(var(--fs) * .3) calc(var(--fs) * .4);
+    border-bottom: 1px solid var(--line);
+    margin-bottom: calc(var(--fs) * .45);
+  }
+  #pq-outline .ol-empty { color: var(--text-3); padding: calc(var(--fs) * .5) 0; margin: 0; }
+
+  /* ---------- 目录里的搜索 ---------- */
+  .ol-search { margin-bottom: calc(var(--fs) * .5); }
+  .ol-search input {
+    width: 100%; box-sizing: border-box;
+    font: inherit; font-size: calc(var(--fs) * .8);
+    color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: calc(var(--fs) * .32) calc(var(--fs) * .45);
+  }
+  .ol-search input::placeholder { color: var(--text-3); }
+  .ol-search input:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-color: var(--line-accent); }
+  /* Chromium 自带的清除叉在暗色底下是个白块，自己压暗它，别关掉（关掉就没法一键清空） */
+  .ol-search input::-webkit-search-cancel-button {
+    filter: invert(.6); cursor: pointer;
+  }
+
+  /* 搜索结果：一条一个「题」，上面写它在第几章第几节，下面是命中的知识点 */
+  .ol-hits { display: flex; flex-direction: column; gap: calc(var(--fs) * .25); }
+  .ol-hitsum { color: var(--text-3); font-size: calc(var(--fs) * .74); padding: 0 calc(var(--fs) * .3) calc(var(--fs) * .2); }
+  .ol-hit { border-radius: 6px; }
+  .ol-hit > .ol-hitname {
+    width: 100%; display: block; text-align: left; font: inherit;
+    background: none; border: 1px solid transparent; border-radius: 6px;
+    cursor: pointer; padding: calc(var(--fs) * .3) calc(var(--fs) * .32);
+    color: var(--text-2); font-size: calc(var(--fs) * .8); line-height: 1.45;
+  }
+  .ol-hit > .ol-hitname:hover { background: var(--panel-2); border-color: var(--line); color: var(--text); }
+  .ol-hit > .ol-hitname:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* 命中在哪一章哪一节：这是搜索真正的答案，得比题名更靠前、更小、更灰 */
+  .ol-hit .ol-path {
+    display: block; font-family: var(--mono); font-size: calc(var(--fs) * .7);
+    color: var(--text-3); letter-spacing: .02em; margin-bottom: .1em;
+  }
+  .ol-hit .ol-know {
+    display: block; color: var(--text-3); font-size: calc(var(--fs) * .76);
+    margin-top: .15em; overflow-wrap: anywhere;
+  }
+  .ol-hit .ol-know mark, .ol-hit .ol-hitname mark {
+    background: rgba(94, 234, 212, .22); color: var(--text); border-radius: 2px;
+  }
+  /* 「命中别名：取整、整除」——告诉人这条为什么被搜出来 */
+  .ol-hit .ol-hitkey {
+    display: block; margin-top: .15em; color: var(--text-3);
+    font-size: calc(var(--fs) * .72); overflow-wrap: anywhere;
+  }
+  /* 展开的理论：读材料，不是答题，所以给个跟答题区一样的等宽行距 */
+  .ol-hit .ol-theory {
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    margin: calc(var(--fs) * .2) 0 calc(var(--fs) * .3) 0;
+    padding: calc(var(--fs) * .35) calc(var(--fs) * .45);
+    border-left: 2px solid var(--line-accent);
+    background: rgba(20, 30, 48, .55); border-radius: 0 6px 6px 0;
+    color: var(--text-2); font-size: calc(var(--fs) * .78); line-height: 1.6;
+  }
+  .ol-hit .ol-go {
+    background: none; border: 1px solid var(--line-accent); border-radius: 6px;
+    color: var(--accent); font: inherit; font-size: calc(var(--fs) * .74);
+    cursor: pointer; padding: calc(var(--fs) * .18) calc(var(--fs) * .45);
+    margin-bottom: calc(var(--fs) * .3);
+  }
+  .ol-hit .ol-go:hover { background: var(--panel-2); }
+  .ol-hit .ol-go:disabled { color: var(--text-3); border-color: var(--line); cursor: not-allowed; }
+
+  /* 章：一层大标题，下面才是各节。章与章之间拉一道长线隔开。 */
+  .ol-ch + .ol-ch {
+    margin-top: calc(var(--fs) * .7);
+    padding-top: calc(var(--fs) * .5);
+    border-top: 1px solid var(--line);
+  }
+  .ol-ch > .ol-chname {
+    display: flex; align-items: baseline; justify-content: space-between; gap: .5em;
+    color: var(--text); font-size: calc(var(--fs) * .78); letter-spacing: .06em;
+    padding: 0 calc(var(--fs) * .3) calc(var(--fs) * .35);
+    margin-bottom: calc(var(--fs) * .3);
+    border-bottom: 1px solid var(--line);
+  }
+  /* 章的进度「2/5 节」：小一号、灰一点，别跟章名抢 */
+  .ol-ch > .ol-chname .ol-chcount {
+    color: var(--text-3); font-family: var(--mono); font-size: calc(var(--fs) * .72);
+    flex: 0 0 auto; letter-spacing: 0;
+  }
+
+  /* 每一节一个折叠块：关名那行本身就是按钮 */
+  .ol-lv { margin-bottom: calc(var(--fs) * .15); }
+  /* 节与节之间拉一道短线：不然上一节的最后一题和下一节的标题黏在一起，
+     看着像同一关里的两道题 */
+  .ol-lv + .ol-lv {
+    margin-top: calc(var(--fs) * .5);
+    padding-top: calc(var(--fs) * .3);
+    border-top: 1px solid rgba(85, 113, 154, .38);
+  }
+  .ol-lv > .ol-lvname {
+    width: 100%; display: flex; align-items: baseline; gap: .35em;
+    background: none; border: 1px solid transparent; border-radius: 6px;
+    cursor: pointer; text-align: left; font: inherit;
+    font-size: calc(var(--fs) * .86); color: var(--text);
+    padding: calc(var(--fs) * .3) calc(var(--fs) * .3);
+  }
+  .ol-lv > .ol-lvname:hover { background: var(--panel-2); color: var(--accent); }
+  .ol-lv > .ol-lvname:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ol-lv .ol-no { font-family: var(--mono); color: var(--text-3); flex: 0 0 auto; }
+  /* 节名和题名都可能长过一栏：允许折行，一个字都不砍。min-width:0 是让 flex
+     子项真的能缩到比内容窄，否则长标题会把整栏顶出横向滚动。 */
+  .ol-lv .ol-name, .ol-chs .ol-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .ol-lv .ol-count { color: var(--text-3); font-size: calc(var(--fs) * .74); flex: 0 0 auto; }
+  .ol-lv .ol-stars {
+    margin-left: auto; color: var(--gold); flex: 0 0 auto;
+    letter-spacing: .04em; font-size: calc(var(--fs) * .8);
+  }
+  /* 没解锁的关：压成灰字（不用 opacity，界面规则二要求对比度实打实），
+     点它下面的题只会得到一句「先通关上一节」。 */
+  .ol-lv.locked > .ol-lvname { color: var(--text-3); cursor: not-allowed; }
+  .ol-lv.locked > .ol-lvname:hover { background: none; color: var(--text-3); }
+  .ol-lv .ol-lock {
+    color: var(--text-3); font-size: calc(var(--fs) * .72);
+    padding: 0 calc(var(--fs) * .35) calc(var(--fs) * .25);
+  }
+
+  /* 题往右缩一点：「节名 → 题名」这两层才看得出是从属关系，
+     否则节号 01 和题号 1~6 挤在一起，像同一层的东西 */
+  .ol-chs { list-style: none; margin: 0 0 calc(var(--fs) * .3); padding: 0 0 0 calc(var(--fs) * .55); }
+  .ol-lv.collapsed .ol-chs, .ol-lv.collapsed .ol-lock { display: none; }
+  .ol-chs > li > button {
+    width: 100%; display: flex; align-items: flex-start; gap: .4em;
+    background: none; border: 1px solid transparent; border-radius: 6px;
+    cursor: pointer; text-align: left; font: inherit;
+    font-size: calc(var(--fs) * .8); line-height: 1.45;
+    color: var(--text-2); padding: calc(var(--fs) * .26) calc(var(--fs) * .3);
+  }
+  .ol-chs > li > button:hover { background: var(--panel-2); border-color: var(--line); color: var(--text); }
+  .ol-chs > li > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ol-chs .ol-idx { font-family: var(--mono); color: var(--text-3); flex: 0 0 auto; }
+  /* 过了的题：序号变绿 + 打勾 */
+  .ol-chs > li > button.passed .ol-idx { color: var(--ok); }
+  /* 正对着的这一道：青色竖条 + 亮底，一眼能扫到 */
+  .ol-chs > li > button.now {
+    border-color: var(--line-accent); background: var(--panel-2); color: var(--text);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  /* 所在关没解锁：题名也灰掉，鼠标是禁止符 */
+  .ol-lv.locked .ol-chs > li > button { color: var(--text-3); cursor: not-allowed; }
+  .ol-lv.locked .ol-chs > li > button:hover { background: none; border-color: transparent; }
+
+  /* 窄屏：侧栏变抽屉，遮罩点一下就收 */
+  #btn-outline { display: none; }
+  #ol-scrim { display: none; }
+  @media (max-width: 1100px) {
+    #btn-outline { display: inline-block; }
+    #pq-outline {
+      position: fixed; top: 0; bottom: 0; left: 0; z-index: 30;
+      width: min(86vw, calc(var(--fs) * 19));
+      transform: translateX(-101%);
+      transition: transform .18s ease;
+      /* 收在屏幕外 / 正在滑出去的时候不许吃点击：不然这 0.18 秒里
+         顶栏左边的按钮和地图左半边都被它罩住，点了没反应 */
+      pointer-events: none;
+      box-shadow: 0 0 40px rgba(0, 0, 0, .7);
+      border-right: 1px solid var(--line-accent);
+    }
+    #pq-outline.open { transform: none; pointer-events: auto; }
+    #ol-scrim.on {
+      display: block; position: fixed; inset: 0; z-index: 20;
+      background: rgba(3, 6, 12, .62);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #pq-outline { transition: none; }
+  }
+
+  /* 底部轻提示：目录里点了不该点的地方（关没解锁、正在做题），
+     就在这儿说一句话，不占整屏、不打断手上这一屏。 */
+  #pq-toast {
+    position: fixed; left: 50%; bottom: calc(var(--fs) * 1.6);
+    transform: translate(-50%, calc(var(--fs) * .6));
+    max-width: min(92vw, calc(var(--fs) * 34));
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line-btn); border-radius: 8px;
+    padding: calc(var(--fs) * .5) calc(var(--fs) * .9);
+    font-size: calc(var(--fs) * .85); line-height: 1.5;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .55);
+    opacity: 0; pointer-events: none;
+    transition: opacity .16s ease, transform .16s ease;
+    z-index: 40;
+  }
+  #pq-toast.on { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) {
+    #pq-toast { transition: none; }
+  }
+
+  /* ---------- 主舞台：一条竖列 ---------- */
+  #stage {
+    flex: 1 1 auto; overflow-y: auto; min-width: 0;
+    padding: calc(var(--fs) * 1.2) calc(var(--fs) * 1.2) calc(var(--fs) * 2.5);
+  }
+  #stage > * { max-width: 960px; margin: 0 auto; }
+  .loading { color: var(--text-2); text-align: center; padding-top: 12vh; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: calc(var(--fs) * 1.1) calc(var(--fs) * 1.3);
+    margin-bottom: calc(var(--fs) * .9);
+    /* 切角感：左上/右下各一条青色短边 */
+    background-image:
+      linear-gradient(135deg, rgba(127, 227, 255, .5), transparent 22%),
+      linear-gradient(315deg, rgba(127, 227, 255, .5), transparent 22%);
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+  }
+  .card h2 {
+    margin: 0 0 calc(var(--fs) * .3);
+    font-size: calc(var(--fs) * 1.5); font-weight: 700; letter-spacing: .02em;
+  }
+  .card .sub { color: var(--text-2); font-size: calc(var(--fs) * .9); margin-bottom: calc(var(--fs) * .8); }
+
+  /* 段标题：中文是正文，英文是骨，两者并排（界面规则 八） */
+  .sec {
+    display: flex; align-items: baseline; gap: .6em;
+    font-size: calc(var(--fs) * .95);
+    margin: calc(var(--fs) * 1.2) 0 calc(var(--fs) * .45);
+    padding-bottom: calc(var(--fs) * .2);
+    border-bottom: 1px solid rgba(85, 113, 154, .45);
+  }
+  .sec:first-child { margin-top: 0; }
+  .sec .zh { color: var(--text); font-weight: 600; letter-spacing: .04em; }
+  .sec .en {
+    color: var(--accent); font-family: var(--mono);
+    font-size: calc(var(--fs) * .82); letter-spacing: .12em;
+  }
+  .sec .right {
+    margin-left: auto; color: var(--text-2); font-family: var(--mono);
+    font-size: calc(var(--fs) * .85); letter-spacing: .06em;
+  }
+  .sec .grey { color: var(--text-3); font-size: calc(var(--fs) * .85); }
+
+  .prose { white-space: pre-wrap; margin: 0 0 calc(var(--fs) * .3); color: var(--text); }
+  pre.code {
+    background: var(--code-bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: calc(var(--fs) * .7) calc(var(--fs) * .9);
+    overflow-x: auto; margin: 0;
+    font: calc(var(--fs)) / 1.7 var(--mono);
+    color: var(--text);
+  }
+  .quote {
+    border-left: 3px solid var(--accent); padding: 2px 0 2px 12px;
+    color: var(--text-2); margin: calc(var(--fs) * .6) 0 0;
+  }
+  .out { color: var(--text-2); font-family: var(--mono); font-size: calc(var(--fs) * .9); margin-top: calc(var(--fs) * .4); }
+
+  /* ---------- 关卡地图 ---------- */
+  .map { display: flex; flex-direction: column; gap: calc(var(--fs) * .7); }
+  /* 地图按章分组：章名一行，下面才是这一章的卡片 */
+  .map-ch {
+    display: flex; align-items: baseline; justify-content: space-between; gap: .5em;
+    margin: calc(var(--fs) * .5) 0 calc(var(--fs) * .1);
+    padding-bottom: calc(var(--fs) * .3);
+    border-bottom: 1px solid var(--line);
+  }
+  .map-ch .map-chname { font-size: calc(var(--fs) * .95); color: var(--text); letter-spacing: .04em; }
+  .map-ch .map-chcount { font-family: var(--mono); font-size: calc(var(--fs) * .8); color: var(--text-3); }
+  .lvcard {
+    text-align: left; font: inherit; color: inherit; cursor: pointer;
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: calc(var(--fs) * .9) calc(var(--fs) * 1.1);
+    display: flex; align-items: center; gap: calc(var(--fs) * 1);
+    transition: border-color .12s, transform .12s;
+  }
+  .lvcard:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .lvcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .lvcard .num {
+    font-family: var(--mono); color: var(--accent);
+    font-size: calc(var(--fs) * 1.6); font-weight: 700; line-height: 1;
+  }
+  .lvcard .body { flex: 1 1 auto; min-width: 0; }
+  .lvcard .name { font-size: calc(var(--fs) * 1.15); font-weight: 600; }
+  .lvcard .state { color: var(--text-2); font-size: calc(var(--fs) * .9); }
+  .lvcard .star { color: var(--gold); font-size: calc(var(--fs) * 1.1); letter-spacing: .1em; }
+  .lvcard.cleared { border-color: var(--line-ok); }
+  .lvcard.open { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(127, 227, 255, .3) inset; }
+  .lvcard.locked {
+    cursor: not-allowed; background: transparent; border-style: dashed;
+    border-color: var(--line);
+  }
+  /* 锁住的关卡：不靠透明度（会连文字一起变淡、掉对比度），
+     靠虚线边框 + 明确写出「先过上一节」+ 禁用态 */
+  .lvcard.locked .name, .lvcard.locked .num { color: var(--text-3); }
+  .lvcard.locked:hover { border-color: var(--line); transform: none; }
+
+  /* ---------- 反馈条 ---------- */
+  .banner {
+    border-radius: 8px; padding: calc(var(--fs) * .6) calc(var(--fs) * .9);
+    margin-bottom: calc(var(--fs) * .7);
+    border: 1px solid var(--line); background: var(--panel-2);
+    color: var(--text);
+  }
+  .banner .mark { font-weight: 700; margin-right: .4em; }
+  .banner.ok { border-color: var(--line-ok); color: var(--ok); }
+  .banner.bad { border-color: var(--line-bad); color: var(--bad); }
+  .banner.warn { border-color: #8a7a3f; color: var(--warn); }
+  .banner.note { color: var(--text-2); }
+  .banner pre.code { margin-top: calc(var(--fs) * .5); }
+  .banner .prose { color: var(--text); }
+  /* 连击条：判对那一屏里单独一行，摆在「通过了」下面、按钮上面。
+     它跟这张绿框同生同灭，不再靠计时器闪一下就走（见 界面规则 四）。 */
+  .banner .comboline {
+    margin-top: calc(var(--fs) * .55);
+    color: var(--gold); font-weight: 700;
+    font-size: calc(var(--fs) * 1.3); letter-spacing: .04em;
+    animation: comboPop .26s ease-out;
+  }
+  @keyframes comboPop {
+    from { opacity: 0; transform: scale(.86); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  /* ---------- 进度条 ---------- */
+  .track {
+    height: calc(var(--fs) * .35); border-radius: 3px;
+    background: var(--panel-2); border: 1px solid var(--line);
+    margin: calc(var(--fs) * .8) 0 0; overflow: hidden;
+  }
+  .track > i {
+    display: block; height: 100%; border-radius: 3px;
+    background: var(--accent); transition: width .25s;
+  }
+
+  /* ---------- 错题本 ---------- */
+  .miss {
+    display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+    cursor: pointer; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: calc(var(--fs) * .7) calc(var(--fs) * .9);
+    margin-bottom: calc(var(--fs) * .6);
+  }
+  .miss:hover { border-color: var(--accent); }
+  .miss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .miss .head { color: var(--text-2); font-size: calc(var(--fs) * .85); font-family: var(--mono); }
+  .miss .ask { margin: calc(var(--fs) * .25) 0; }
+
+  /* ---------- 通关 ---------- */
+  .clearstars {
+    font-size: calc(var(--fs) * 2.2); letter-spacing: .2em;
+    color: var(--gold); margin: calc(var(--fs) * .4) 0;
+    text-shadow: 0 0 18px rgba(255, 215, 106, .5);
+  }
+  .clearstars i { font-style: normal; opacity: .28; }
+  .clearstars i.on { opacity: 1; }
+
+  /* ---------- 写代码的框：跟着内容流动，不做固定底栏 ---------- */
+  #code-area { margin-top: calc(var(--fs) * 1.1); }
+  #editor {
+    display: block; width: 100%; min-height: calc(var(--fs) * 5.5);
+    resize: vertical; overflow: hidden;
+    background: var(--code-bg); color: var(--text);
+    border: 1px solid var(--line-btn); border-radius: 8px;
+    padding: calc(var(--fs) * .6) calc(var(--fs) * .8);
+    font: calc(var(--fs)) / 1.7 var(--mono);
+  }
+  #editor:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .btnrow {
+    display: flex; gap: calc(var(--fs) * .6); align-items: center;
+    margin-top: calc(var(--fs) * .7); flex-wrap: wrap;
+  }
+  .btn {
+    background: var(--panel-2); color: var(--text); cursor: pointer;
+    border: 1px solid var(--line-btn); border-radius: 8px;
+    padding: calc(var(--fs) * .5) calc(var(--fs) * 1);
+    font: inherit; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn.primary {
+    background: #123a4d; border-color: var(--accent);
+    color: var(--accent); font-weight: 700;
+  }
+  .btn.primary:hover { background: #17506a; }
+  .hintkeys { color: var(--text-2); font-size: calc(var(--fs) * .85); margin-left: auto; }
+
+  /* ---------- 改文案面板（只在本机 --edit 下出现，静态发布里根本不会生成） ---------- */
+  .btn.mini {
+    padding: calc(var(--fs) * .16) calc(var(--fs) * .6);
+    font-size: calc(var(--fs) * .85); border-radius: 6px;
+  }
+  .edited {
+    display: inline-block; margin-left: .5em; padding: 0 .45em;
+    border: 1px solid var(--gold); border-radius: 4px;
+    color: var(--gold); font-size: calc(var(--fs) * .75);
+    letter-spacing: .04em; font-family: var(--mono); white-space: nowrap;
+  }
+  .pq-mask {
+    position: fixed; inset: 0; z-index: 50; background: rgba(5, 8, 15, .84);
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: calc(var(--fs) * 1.2); overflow: auto;
+  }
+  .pq-panel {
+    width: min(920px, 100%); background: var(--panel);
+    border: 1px solid var(--line-accent); border-radius: 12px;
+    padding: calc(var(--fs) * 1.1);
+    box-shadow: 0 0 40px rgba(127, 227, 255, .18);
+  }
+  .pq-panel-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: .6em;
+    margin-bottom: calc(var(--fs) * .9);
+  }
+  .pq-field { margin-bottom: calc(var(--fs) * .8); }
+  .pq-field-lab {
+    display: flex; align-items: center; gap: .5em;
+    color: var(--text-2); font-size: calc(var(--fs) * .9);
+    margin-bottom: calc(var(--fs) * .25);
+  }
+  .pq-input {
+    display: block; width: 100%; background: var(--code-bg); color: var(--text);
+    border: 1px solid var(--line-btn); border-radius: 8px;
+    padding: calc(var(--fs) * .5) calc(var(--fs) * .7);
+    font: calc(var(--fs) * .95) / 1.7 var(--sans);
+    resize: vertical;
+  }
+  .pq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .pq-status {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .6em;
+    color: var(--text-2); font-size: calc(var(--fs) * .9);
+    margin-top: calc(var(--fs) * .5); min-height: calc(var(--fs) * 1.2);
+  }
+
+  /* 通用隐藏：靠它切换整块显隐 */
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header id="hud">
+  <span class="brand">python_quest</span>
+  <button id="btn-outline" type="button" title="展开关卡目录">目录</button>
+  <span class="lv" id="hud-lv"></span>
+  <span class="title" id="hud-title"></span>
+  <span class="spacer"></span>
+  <span class="stars" id="hud-stars"></span>
+  <span class="save" id="hud-save"></span>
+  <span class="fontctl">
+    <button id="btn-fs-down" type="button" title="缩小字号">A-</button>
+    <span class="cur" id="fs-cur">18px</span>
+    <button id="btn-fs-up" type="button" title="放大字号">A+</button>
+  </span>
+  <button id="btn-wipe" type="button" title="清掉本机存档，从零开始">清空存档</button>
+</header>
+
+<div id="pq-main">
+  <!-- 左栏目录：列出每一节和每一题。点题 = 复习（看题面、跑代码、判对错），
+       不推进度、不记星。内容由 app.js 的 renderOutline 填。 -->
+  <aside id="pq-outline" aria-label="关卡目录">
+    <div class="ol-head"><span>目录</span><span>OUTLINE</span></div>
+    <!-- 忘了某个函数时用这里找：搜标题、知识点、理论、别名。
+         题面和答案不在索引里——锁着的关不能被搜出题面。 -->
+    <div class="ol-search">
+      <input id="ol-q" type="search" autocomplete="off" spellcheck="false"
+             aria-label="搜索函数或知识点"
+             placeholder="搜函数或知识点：len、取整、f-string">
+    </div>
+    <div id="ol-body"><p class="ol-empty">载入中…</p></div>
+  </aside>
+  <div id="ol-scrim"></div>
+
+  <main id="stage">
+    <!-- 两层：flash 放「刚拿到手的成果」，换屏时不清，玩家落地后还看得见；
+         body 放当前这一屏的内容，换屏整块换掉。 -->
+    <div id="pq-flash"></div>
+    <div id="pq-body">
+      <p class="loading">正在载入 Python 运行环境…（首次要下载约 9 MB，之后就快了）</p>
+    </div>
+  </main>
+</div>
+
+<script src="./files.bundle.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
