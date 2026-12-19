@@ -149,6 +149,9 @@ const btnOutline = $("btn-outline");
 let pending = null;      // 正等着玩家给的那一次输入：{kind, req, resolve}
 let gate = null;         // 当前屏要玩家点一下才往下走："intro" / "level_intro" / "pass" / "clear" / "wb_empty"
 let heldEv = [];         // gate 期间攒下的事件，开门后按原顺序补放
+let earlyGateBtn = null; // start() 在装 Pyodide 之前先画开场时，「开始」按钮先禁用
+let earlyGateNote = null; // 同一屏上那行「正在准备 Python 运行环境…」
+let pyReady = false;     // Python 侧真的起来了（game_intro 到了）才置 true；验收脚本等这个
 let screen = "boot";     // 当前画面名，只给调试/验收看
 let currentLevel = null; // 当前这一节的 level 载荷
 let editor = null;       // 当前题目的代码框
@@ -948,6 +951,18 @@ function emitEvent(jsonText) {
     console.error("事件解析失败", jsonText, e);
     return;
   }
+  // start() 在装 Pyodide 之前已经把开场屏画出来了（按钮先禁用）。这时候
+  // Python 侧的 game_intro 再过来，只当「装好了」的信号用：放开按钮，别重画。
+  if (earlyGateBtn && ev.type === "game_intro") {
+    pyReady = true;
+    earlyGateBtn.disabled = false;
+    if (earlyGateNote && earlyGateNote.parentNode) {
+      earlyGateNote.parentNode.removeChild(earlyGateNote);
+    }
+    earlyGateBtn = null;
+    earlyGateNote = null;
+    return;
+  }
   // 连击条不排队：它是挂在「判对那一屏」上的装饰，得和判对同时出现。
   // 排队的话要等玩家点「下一题」才画出来，那时候人已经在下一题了，等于没播。
   if (gate && ev.type !== "combo") { heldEv.push(ev); return; }
@@ -1022,7 +1037,7 @@ function draw(ev) {
 
 const RENDER = {
   /* 画面 1：开场 */
-  game_intro() {
+  game_intro(ev) {
     screen = "intro";
     clearFlash();
     // 还没进任何一节，顶栏的章节名 / 称号 / 星数都留空，等选关时再填
@@ -1058,6 +1073,20 @@ const RENDER = {
     go.addEventListener("click", () => openGate());
     row.appendChild(go);
     card.appendChild(row);
+
+    if (ev && ev.early) {
+      // start() 在装 Pyodide 之前先画的那一次：Python 还没装好，「开始」先按不动，
+      // 等 Python 侧的 game_intro 真到了再放开（见 emitEvent）。
+      go.disabled = true;
+      earlyGateBtn = go;
+      earlyGateNote = el("div", "sub",
+        "正在准备 Python 运行环境…（这台机器要十几秒，准备好后「开始」就能点）");
+      card.appendChild(earlyGateNote);
+    } else {
+      earlyGateBtn = null;
+      earlyGateNote = null;
+      pyReady = true;
+    }
 
     gate = "intro";
     showBody(card);
@@ -1607,6 +1636,11 @@ async function start() {
   catch (e) { /* 读不到就用默认字号，不能因为这一个读失败让整局起不来 */ }
   applyFont(savedFont);
 
+  // 先出画面：Pyodide 装起来要十几秒（每次打开、每次刷新都得从头来一遍），
+  // 别让人对着「正在载入」那行字干等。开场卡片上的字全是写死的，先画出来；
+  // 「开始」按钮先禁用，等 Python 侧的 game_intro 到了再放开（见 emitEvent）。
+  RENDER.game_intro({ early: true });
+
   let loadPyodide;
   try {
     ({ loadPyodide } = await import(PQ_URL + "pyodide.mjs"));
@@ -1700,6 +1734,7 @@ window.__PQ__ = {
   get pendingKind() { return pending ? pending.kind : null; },
   get gate() { return gate; },
   get heldCount() { return heldEv.length; },
+  get pyReady() { return pyReady; },   // 开场屏先画出来了，但 Python 装好了没有看这个
   deliver,
   openGate,
 };
