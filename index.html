@@ -523,6 +523,12 @@
     color: var(--accent); font-weight: 700;
   }
   .btn.primary:hover { background: #17506a; }
+    /* 开场「开始」在准备 Python 环境时先禁用：灰字 + 灰边，不用透明度（界面规则 二） */
+    .btn:disabled,
+    .btn:disabled:hover {
+      cursor: progress; color: var(--text-3);
+      border-color: var(--line); background: var(--panel);
+    }
   .hintkeys { color: var(--text-2); font-size: calc(var(--fs) * .85); margin-left: auto; }
 
   /* ---------- 改文案面板（只在本机 --edit 下出现，静态发布里根本不会生成） ---------- */
@@ -614,7 +620,7 @@
          body 放当前这一屏的内容，换屏整块换掉。 -->
     <div id="pq-flash"></div>
     <div id="pq-body">
-      <p class="loading">正在载入 Python 运行环境…（首次要下载约 9 MB，之后就快了）</p>
+      <p class="loading">正在载入…</p>
     </div>
   </main>
 </div>
