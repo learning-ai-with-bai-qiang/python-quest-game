@@ -955,8 +955,6 @@ function emitEvent(jsonText) {
   // Python 侧的 game_intro 再过来，只当「装好了」的信号用：放开按钮，别重画。
   if (earlyGateBtn && ev.type === "game_intro") {
     pyReady = true;
-    PERF_T.ready = performance.now();
-    perfShow();
     earlyGateBtn.disabled = false;
     if (earlyGateNote && earlyGateNote.parentNode) {
       earlyGateNote.parentNode.removeChild(earlyGateNote);
@@ -1605,49 +1603,6 @@ function submitCode() {
   deliver(code);
 }
 
-/* ---------------- 临时计时浮层（2026-12-21 排查线上慢，量完就删） ----------------
- *
- * 把「导航开始 → 开场屏 / 下载 wasm 用了多少字节、是否命中缓存 / loadPyodide() 初始化 /
- * 到 Python 就绪」四段直接画在页面右下角，不用开控制台就能看。
- * 纯测量，不参与游戏逻辑；pointer-events:none 不挡点击。
- */
-const PERF_T = { mod: performance.now(), early: null, imp: null, load: null, ready: null };
-
-function perfText() {
-  const nav = performance.getEntriesByType("navigation")[0] || {};
-  const res = performance.getEntriesByType("resource").filter(
-    (e) => /pyodide|npmmirror/.test(e.name));
-  const f = (n) => (n == null ? "—" : Math.round(n) + "ms");
-  const lines = [];
-  lines.push("⏱ 计时（临时） " + new Date().toLocaleTimeString());
-  lines.push("导航→脚本开始  " + f(PERF_T.mod));
-  lines.push("导航→开场屏    " + f(PERF_T.early));
-  lines.push("import mjs     " + f(PERF_T.imp));
-  lines.push("loadPyodide()  " + f(PERF_T.load));
-  lines.push("导航→pyReady   " + f(PERF_T.ready));
-  lines.push("DOMContentLoaded " + f(nav.domContentLoadedEventEnd));
-  for (const e of res) {
-    lines.push(e.name.split("/").pop() + "  " + Math.round(e.duration) + "ms  xfer="
-      + e.transferSize + " enc=" + e.encodedBodySize
-      + (e.transferSize === 0 ? "  缓存命中" : "  重新下载"));
-  }
-  if (PERF_T.ready == null) lines.push("（还在等 Python 就绪…）");
-  return lines.join("\n");
-}
-
-function perfShow() {
-  let box = document.getElementById("pq-perf");
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "pq-perf";
-    box.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:9999;max-width:48vw;"
-      + "background:rgba(8,14,24,.92);color:#9fe8ff;border:1px solid #2b5f73;border-radius:8px;"
-      + "padding:8px 10px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;pointer-events:none;";
-    document.body.appendChild(box);
-  }
-  box.textContent = perfText();
-}
-
 /* ---------------- 启动 ---------------- */
 
 function fatal(msg) {
@@ -1685,11 +1640,8 @@ async function start() {
   // 别让人对着「正在载入」那行字干等。开场卡片上的字全是写死的，先画出来；
   // 「开始」按钮先禁用，等 Python 侧的 game_intro 到了再放开（见 emitEvent）。
   RENDER.game_intro({ early: true });
-  PERF_T.early = performance.now();
-  perfShow();
 
   let loadPyodide;
-  const tImp = performance.now();
   try {
     ({ loadPyodide } = await import(PQ_URL + "pyodide.mjs"));
   } catch (e) {
@@ -1697,12 +1649,8 @@ async function start() {
       + "直接双击 index.html 是打不开的。\n\n" + e);
     return;
   }
-  PERF_T.imp = performance.now() - tImp;
 
-  const tLoad = performance.now();
   const py = await loadPyodide({ indexURL: PQ_URL });
-  PERF_T.load = performance.now() - tLoad;
-  perfShow();
   PYODIDE = py;
 
   // 顺便问一句「这台机器能不能改文案」。服务端回 edit: false（没 --edit）就保持 null，
@@ -1787,7 +1735,6 @@ window.__PQ__ = {
   get gate() { return gate; },
   get heldCount() { return heldEv.length; },
   get pyReady() { return pyReady; },   // 开场屏先画出来了，但 Python 装好了没有看这个
-  get perf() { return perfText(); },    // 临时计时浮层的原文（排查线上慢用）
   deliver,
   openGate,
 };
